@@ -35,11 +35,13 @@ def main(argv=None):
         cfg.alert.voice = cfg.alert.voice and not a.no_voice
 
         if a.fake:
-            camera, detector = FakeCamera(cfg.detector.max_fps), FakeDetector(a.fake)
+            camera, detector, hands = FakeCamera(cfg.detector.max_fps), FakeDetector(a.fake), None
         else:
             from .capture import Camera
             from .detector import SuperbDetector
+            from .hands import HandDetector
             detector = SuperbDetector(cfg.detector)
+            hands = HandDetector(cfg.hand) if cfg.hand.enabled else None
             camera = Camera(int(a.camera) if a.camera.isdigit() else a.camera, cfg.camera)
     except (ValueError, OSError) as e:
         sys.exit(str(e))
@@ -47,14 +49,15 @@ def main(argv=None):
     pod = NoPod() if cfg.alert.port == "none" else PodLink(cfg.alert.port, cfg.alert.baud)
     log = EventLog(cfg.log_dir)
     alerter = Alerter(cfg.alert, pod, Voice(cfg.alert.voice))
-    pipeline = Pipeline(cfg, camera, detector, Judge(cfg.judge), alerter, log)
+    pipeline = Pipeline(cfg, camera, detector, Judge(cfg.judge), alerter, log, hands)
     try:
         server = serve(pipeline, log, cfg.web.host, cfg.web.port)
     except OSError as e:
         log.close()
         sys.exit(f"웹 화면을 열 수 없음(포트 {cfg.web.port}): {e}")
     if not a.fake:
-        print("카메라 사진을 Superb AI 서버로 보내 검출합니다.", flush=True)
+        print("카메라 사진을 Superb AI 서버로 보내 검출합니다."
+              + (" 손은 노트북에서도 찾습니다." if hands else ""), flush=True)
     pod.start()
     alerter.start()
     camera.start()
@@ -69,6 +72,8 @@ def main(argv=None):
         alerter.stop()
         pod.stop()
         server.shutdown()
+        if hands is not None:
+            hands.close()
         log.close()
 
 

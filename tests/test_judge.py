@@ -119,3 +119,51 @@ def test_demo_scenario_shows_every_level():
         if not seen or seen[-1] is not r.last.level:
             seen.append(r.last.level)
     assert seen == [Level.NORMAL, Level.CHECK, Level.CAUTION, Level.DANGER, Level.CAUTION, Level.NORMAL]
+
+
+class TwoEyes:
+    """ZERO는 0.5초 늦게 초당 10장, 노트북은 바로 초당 30장."""
+
+    def __init__(self):
+        self.judge, self.n = Judge(JudgeCfg()), 0
+
+    def run(self, seconds, scene, hands=(), local=True):
+        for _ in range(round(seconds * 30)):
+            self.n += 1
+            t = self.n / 30
+            if self.n % 3 == 0 and scene is not None:
+                self.last = self.judge.update(list(scene), t - 0.5)
+            if local:
+                self.last = self.judge.update_hands(list(hands), t)
+        return self.last.level
+
+
+def test_laptop_hand_raises_danger_without_waiting_for_zero():
+    e = TwoEyes()
+    assert e.run(2, [IN, FAN]) is Level.CAUTION
+    assert e.run(0.1, None, [NEAR]) is Level.DANGER  # ZERO 답 없이 세 장
+
+
+def test_gloved_hand_seen_only_by_zero_is_danger():
+    e = TwoEyes()
+    e.run(2, [IN, FAN])
+    assert e.run(0.5, [IN, FAN, NEAR]) is Level.DANGER  # 노트북이 계속 "손 없음"이라고 해도
+
+
+def test_laptop_hand_covering_blade_keeps_danger():
+    e = TwoEyes()
+    e.run(2, [IN, FAN], [NEAR])
+    assert e.run(10, [], [NEAR]) is Level.DANGER
+    assert e.run(4, []) is Level.NORMAL
+
+
+def test_laptop_frames_alone_do_not_age_the_blade():
+    e = TwoEyes()
+    e.run(2, [IN, FAN])
+    assert e.run(2.9, None) is Level.CAUTION  # ZERO의 답이 늦을 뿐 날개가 사라진 것이 아니다
+
+
+def test_dead_laptop_detector_does_not_hold_danger():
+    e = TwoEyes()
+    assert e.run(2, [IN, FAN], [NEAR]) is Level.DANGER
+    assert e.run(6, [IN, FAN], local=False) is Level.CAUTION

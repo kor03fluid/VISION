@@ -19,6 +19,10 @@ class DetectorError(Exception):
     """화면에 그대로 보여줄 수 있는 검출 실패 이유."""
 
 
+class RateLimited(DetectorError):
+    """요청 한도 초과. Pipeline이 보내는 속도를 낮춘다."""
+
+
 def encode(image, width, quality):
     """(base64 JPEG, 원본으로 되돌릴 배율)"""
     h, w = image.shape[:2]
@@ -57,7 +61,7 @@ def explain(e):
                        (s.ForbiddenError, "권한 없음(ZERO와 배포 모델은 워크스페이스 관리자만 사용)"),
                        (s.NotFoundError, "모델을 찾지 못함(SUPERB_AI_TENANT와 deployment_id 확인)"),
                        (s.UnavailableError, "모델이 준비 중이거나 운영 시간이 아님"),
-                       (s.RateLimitError, "요청 한도 초과(config.toml의 max_fps를 낮추세요)"),
+                       (s.RateLimitError, "요청 한도 초과(보내는 속도를 자동으로 낮춤)"),
                        (s.APIConnectionError, "Superb AI 서버에 연결하지 못했거나 응답이 늦음")):
         if isinstance(e, kind):
             return f"{text} · {e}"
@@ -68,12 +72,17 @@ class SuperbDetector:
     def __init__(self, cfg, client=None):
         self.cfg = cfg
         if cfg.provider == "zero":
-            missing = [c for c in (PLUG_IN, PLUG_OUT, BLADE, HAND) if not cfg.prompts.get(c)]
-            unknown = [c for c in cfg.prompts if c not in CLASSES]
+            # 한 물체를 여러 문구로 찾을 수 있다: hand = ["hand", "gloved hand"]
+            prompts = {c: [t] if isinstance(t, str) else t for c, t in cfg.prompts.items()}
+            missing = [c for c in (PLUG_IN, PLUG_OUT, BLADE, HAND) if not prompts.get(c)]
+            unknown = [c for c in prompts if c not in CLASSES]
             if missing or unknown:
                 raise ValueError(f"config: detector.prompts에 없는 항목 {missing}, 모르는 항목 {unknown}")
-            self._names = {text.strip().lower(): c for c, text in cfg.prompts.items()}
-            if len(self._names) != len(cfg.prompts):
+            if not all(isinstance(t, str) and t.strip() for ts in prompts.values() for t in ts):
+                raise ValueError("config: detector.prompts에는 문구나 문구 목록을 적어야 함")
+            self._texts = [t for ts in prompts.values() for t in ts]
+            self._names = {t.strip().lower(): c for c, ts in prompts.items() for t in ts}
+            if len(self._names) != len(self._texts):
                 raise ValueError("config: detector.prompts에 같은 문구가 두 번 있음")
         elif cfg.provider == "deployment":
             if not cfg.deployment_id:
@@ -94,17 +103,17 @@ class SuperbDetector:
                 f"키 없이 시험하려면: python -m vision --fake demo\n({e})") from e
 
     def detect(self, frame):
-        from superb_ai import APIError
+        from superb_ai import APIError, RateLimitError
 
         c = self.cfg
         data, scale = encode(frame.image, c.send_width, c.jpeg_quality)
         try:
             if c.provider == "zero":
                 r = self._client.foundation.predict(
-                    "zero", image={"image_b64": data}, text_prompts=list(c.prompts.values()),
+                    "zero", image={"image_b64": data}, text_prompts=self._texts,
                     confidence=c.score)
             else:
                 r = self._client.deployments.predict(c.deployment_id, image_b64=data, confidence=c.score)
         except APIError as e:
-            raise DetectorError(explain(e)) from e
+            raise (RateLimited if isinstance(e, RateLimitError) else DetectorError)(explain(e)) from e
         return to_boxes(r.predictions, self._names, scale, c.score)

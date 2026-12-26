@@ -18,8 +18,8 @@ class DetectorCfg:
     provider: str = "zero"       # "zero" 또는 "deployment"
     deployment_id: str = ""
     score: float = 0.5
-    max_fps: float = 5.0         # 1초에 보내는 사진 수
-    parallel: int = 3            # 답을 기다리는 동안 겹쳐 보내는 요청 수
+    max_fps: float = 15.0        # 1초에 보내는 사진 수. 요청 한도에 걸리면 자동으로 낮춘다
+    parallel: int = 12           # 답을 기다리는 동안 겹쳐 보내는 요청 수의 상한. 느린 망에서는 덜 보낸다
     timeout_s: float = 3.0
     send_width: int = 1280
     jpeg_quality: int = 85
@@ -28,8 +28,19 @@ class DetectorCfg:
         "plug_out": "unplugged power plug",
         "blade": "exposed fan blade",
         "guard": "fan guard grille",
-        "hand": "hand",
+        "hand": ["hand", "gloved hand"],
     })
+
+
+@dataclass
+class HandCfg:
+    """노트북 손 검출(맨손용). ZERO의 손 검출과 함께 쓴다."""
+
+    enabled: bool = True
+    score: float = 0.5
+    max_hands: int = 4
+    max_fps: float = 30.0
+    model: str = "models/hand_landmarker.task"  # 없으면 처음 실행할 때 내려받는다
 
 
 @dataclass
@@ -65,6 +76,7 @@ class WebCfg:
 class Config:
     camera: CameraCfg = field(default_factory=CameraCfg)
     detector: DetectorCfg = field(default_factory=DetectorCfg)
+    hand: HandCfg = field(default_factory=HandCfg)
     judge: JudgeCfg = field(default_factory=JudgeCfg)
     alert: AlertCfg = field(default_factory=AlertCfg)
     web: WebCfg = field(default_factory=WebCfg)

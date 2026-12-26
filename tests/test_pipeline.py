@@ -11,12 +11,13 @@ import pytest
 
 from vision.alert import Alerter
 from vision.capture import Camera
-from vision.config import CameraCfg, Config
+from vision.config import CameraCfg, Config, DetectorCfg
+from vision.detector import RateLimited
 from vision.fake import FakeCamera
 from vision.judge import Judge
 from vision.logger import EventLog
 from vision.model import BLADE, HAND, PLUG_IN, Box
-from vision.pipeline import Pipeline
+from vision.pipeline import Pace, Pipeline
 from vision.web import host_allowed, serve
 
 BOXES = [Box(PLUG_IN, 0.9, 900, 500, 960, 550), Box(BLADE, 0.9, 400, 200, 600, 400),
@@ -151,3 +152,114 @@ def test_blurry_frames_are_dropped_but_not_forever():
     assert cam.dropped == 1 and cam.wait_new(0, 0).seq == 1
     cam.offer(flat, 10.4)
     assert cam.wait_new(1, 0).seq == 2
+
+
+class Hands:
+    def __init__(self):
+        self.boxes, self.fail = [], False
+
+    def detect(self, frame):
+        time.sleep(0.01)
+        if self.fail:
+            raise RuntimeError("손 모델 멈춤")
+        return self.boxes
+
+
+@pytest.fixture
+def both(tmp_path):
+    """ZERO는 0.5초 걸리고 손을 못 본다. 손은 노트북만 본다."""
+    cfg = Config()
+    cfg.alert.stale_s = 1.0
+    log, pod, det, hands = EventLog(str(tmp_path)), Pod(), SlowDetector((0.5,)), Hands()
+    detect = det.detect
+    det.detect = lambda f: [b for b in detect(f) if b.cls != HAND]
+    alerter = Alerter(cfg.alert, pod, Voice())
+    p = Pipeline(cfg, FakeCamera(30), det, Judge(cfg.judge), alerter, log, hands)
+    alerter.start()
+    thread = threading.Thread(target=p.run, daemon=True)
+    thread.start()
+    yield p, pod, det, hands
+    p.stop()
+    alerter.stop()
+    thread.join(3)
+    assert not thread.is_alive()
+    log.close()
+
+
+def test_laptop_hand_is_faster_than_zero_round_trip(both):
+    p, pod, _, hands = both
+    assert until(lambda: pod.sent and pod.sent[-1][1]["s"] == 1)
+    start = time.monotonic()
+    hands.boxes = [BOXES[2]]
+    assert until(lambda: pod.sent[-1][1]["s"] == 2)
+    assert next(t for t, m in pod.sent if m["s"] == 2) - start < 0.4
+    assert p.state()["hands"]["error"] is None
+
+
+def test_nothing_is_sent_before_zero_has_seen_anything(both):
+    _, pod, _, _ = both
+    time.sleep(0.3)  # 노트북 손 검출은 이미 돌고 있다
+    assert pod.sent == []
+
+
+def test_laptop_hands_do_not_hide_a_dead_zero(both):
+    p, pod, det, hands = both
+    assert until(lambda: p.state()["running"])
+    det.fail = True
+    assert until(lambda: not p.state()["running"])
+    time.sleep(0.2)
+    n = len(pod.sent)
+    hands.boxes = [BOXES[2]]
+    time.sleep(0.8)
+    assert len(pod.sent) == n
+
+
+def test_dead_laptop_detector_is_shown_and_zero_goes_on(both):
+    p, _, _, hands = both
+    assert until(lambda: p.state()["running"])
+    hands.fail = True
+    assert until(lambda: p.state()["hands"]["error"] == "손 모델 멈춤")
+    time.sleep(0.5)
+    assert p.state()["running"]
+
+
+def test_view_does_not_jump_back_in_time(both):
+    p, _, _, _ = both
+    assert until(lambda: p.latest is not None)
+    seqs = []
+    for _ in range(100):
+        seqs.append(p.latest[0].seq)
+        time.sleep(0.01)
+    assert seqs == sorted(seqs) and seqs[-1] > seqs[0]
+
+
+def test_rate_limit_slows_down_once_per_burst():
+    pace = Pace(DetectorCfg())
+    pace.limited(10.0, 10.5)
+    pace.limited(10.1, 10.6)  # 함께 떠 있던 요청
+    assert pace.fps == 7.5
+    for t in range(11, 20):
+        pace.limited(t, t + 0.5)
+    assert pace.fps == 2.0
+
+
+def test_overlap_follows_what_the_network_delivers():
+    pace = Pace(DetectorCfg())
+    assert pace.parallel(0.0) == 3
+    for i in range(15):                      # 빠른 망: 초당 15장, 왕복 0.4초
+        pace.finished(i / 15, i / 15 + 0.4)
+    assert pace.parallel(1.35) == 9
+    slow = Pace(DetectorCfg())
+    for i in range(4):                       # 느린 망: 초당 4장만 돌아옴
+        slow.finished(i / 4, i / 4 + 0.4)
+    assert slow.parallel(1.2) == 3
+
+
+def test_rate_limited_answer_reaches_pace(rig):
+    p, _, det, _ = rig
+
+    def limited(frame):
+        raise RateLimited("요청 한도 초과")
+
+    det.detect = limited
+    assert until(lambda: p.state()["slowed_fps"] == 5.0)

@@ -59,9 +59,12 @@ function render(s) {
   const rows = [
     ["카메라", s.camera.error || `선명도 ${s.camera.sharpness}, 버린 장면 ${s.camera.dropped}`, s.camera.error],
     ["Pod", s.pod.connected ? "연결됨" : "연결 안 됨: " + (s.pod.error || "여는 중"), !s.pod.connected],
-    ["처리", `초당 ${s.fps}장, 촬영부터 신호까지 ${s.latency_ms} ms`],
+    ["ZERO", `초당 ${s.fps}장, 촬영부터 신호까지 ${s.latency_ms} ms`
+      + (s.slowed_fps ? ` (요청 한도에 걸려 초당 ${s.slowed_fps}장으로 낮춤)` : ""), s.slowed_fps],
     ["음성", s.voice.error || "켜짐", s.voice.error],
   ];
+  if (s.hands) rows.splice(3, 0, ["노트북 손 검출",
+    s.hands.error ? "멈춤, ZERO만 손을 찾는 중: " + s.hands.error : `촬영부터 신호까지 ${s.hands.ms} ms`, s.hands.error]);
   if (s.log_error) rows.push(["기록", s.log_error, true]);
   $("info").replaceChildren(...rows.flatMap(([k, v, bad]) => [el("dt", k), el("dd", v, bad ? "bad" : "")]));
 

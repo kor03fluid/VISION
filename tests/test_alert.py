@@ -76,3 +76,10 @@ def test_button_mutes_caution_only():
     r.now += 10.1
     r.update(Level.CAUTION)
     assert r.voice.said[-1] == ("플러그를 먼저 뽑으세요", False)
+
+
+def test_change_based_on_old_evidence_is_not_sent():
+    r = Rig()
+    r.update(Level.CAUTION)
+    r.update(Level.DANGER, hand=True, age=3.1)
+    assert len(r.pod.sent) == 1 and r.voice.said == [("플러그를 먼저 뽑으세요", False)]

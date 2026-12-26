@@ -10,17 +10,25 @@ blur_min = 20.0          # 흐린 장면 기준. 화면의 "선명도"를 보고
 provider = "zero"        # "zero": 글로 찾기, "deployment": 플랫폼에서 학습해 배포한 모델
 deployment_id = ""
 score = 0.5              # 낮추면 오경보, 높이면 놓침이 늘어난다
-max_fps = 5.0            # 1초에 보내는 사진 수. 요청 한도에 걸리면 낮춘다
-parallel = 3             # 답을 기다리는 동안 겹쳐 보내는 요청 수
+max_fps = 15.0           # 1초에 보내는 사진 수. 요청 한도에 걸리면 자동으로 낮춘다
+parallel = 12            # 답을 기다리는 동안 겹쳐 보내는 요청 수의 상한. 느린 망에서는 덜 보낸다
 timeout_s = 3.0
 
-# ZERO에 보내는 문구. python -m vision.try_image 사진.jpg 로 바꿔 가며 확인한다
+# ZERO에 보내는 문구. python -m vision.try_image 사진.jpg 로 바꿔 가며 확인한다.
+# 한 물체에 문구를 여러 개 적을 수 있다
 [detector.prompts]
 plug_in = "power plug inserted into an outlet"
 plug_out = "unplugged power plug"
 blade = "exposed fan blade"
 guard = "fan guard grille"
-hand = "hand"
+hand = ["hand", "gloved hand"]
+
+# 노트북에서 맨손을 빠르게 찾는다. 장갑 낀 손은 거의 못 찾으므로 ZERO와 함께 쓴다
+[hand]
+enabled = true
+score = 0.5
+max_hands = 4
+max_fps = 30.0
 
 [judge]
 window = 5               # 최근 5장 중

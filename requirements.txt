@@ -1,4 +1,4 @@
 numpy>=1.26
-opencv-python>=4.8
+mediapipe>=1.5,<2          # opencv-contrib-python을 함께 설치한다
 pyserial>=3.5
 superb-ai==0.4.0

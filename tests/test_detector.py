@@ -10,7 +10,7 @@ import pytest
 from superb_ai import Client
 
 from vision.config import DetectorCfg
-from vision.detector import DetectorError, SuperbDetector
+from vision.detector import DetectorError, RateLimited, SuperbDetector
 from vision.model import BLADE, HAND, Frame
 
 FRAME = Frame(np.zeros((720, 1280, 3), dtype=np.uint8), 0.0, 1)
@@ -47,6 +47,19 @@ def test_zero_request_and_boxes():
     assert (b.cls, b.x1, b.y1, b.x2, b.y2) == (BLADE, 200, 100, 600, 300)  # 원본 좌표
 
 
+def test_gloved_hand_prompt_is_a_hand():
+    def handler(req):
+        assert {"hand", "gloved hand"} <= set(json.loads(req.content)["text_prompts"])
+        return reply(found("gloved hand", 0.9, 1, 2, 3, 4))
+
+    assert [b.cls for b in detector(handler).detect(FRAME)] == [HAND]
+
+
+def test_rate_limit_is_told_apart():
+    with pytest.raises(RateLimited):
+        detector(lambda r: httpx.Response(429, json={"error": {"code": "X", "message": "m"}})).detect(FRAME)
+
+
 def test_deployed_model():
     def handler(req):
         assert req.url.path.endswith("/deployments/abc/predict")
@@ -74,7 +87,8 @@ def test_timeout_is_explained():
         detector(handler).detect(FRAME)
 
 
-@pytest.mark.parametrize("cfg", [{"provider": "yolo"}, {"provider": "deployment"}, {"prompts": {"hand": "hand"}}])
+@pytest.mark.parametrize("cfg", [{"provider": "yolo"}, {"provider": "deployment"}, {"prompts": {"hand": "hand"}},
+                                 {"prompts": {**DetectorCfg().prompts, "hand": ["hand", 3]}}])
 def test_bad_config(cfg):
     with pytest.raises(ValueError):
         SuperbDetector(DetectorCfg(**cfg), client=object())

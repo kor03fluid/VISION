@@ -38,6 +38,8 @@ class Alerter:
         signal = (j.level, j.level is Level.CHECK and j.hand_near)
         with self._lock:
             self._updated = frame_t
+            if now - frame_t > self.cfg.stale_s:  # 근거가 오래됐으면 단계가 바뀌어도 알리지 않는다
+                return
             if signal != self._signal:
                 self._signal = signal
                 self._send()
