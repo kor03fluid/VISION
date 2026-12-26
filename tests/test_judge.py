@@ -92,6 +92,19 @@ def test_blade_hidden_briefly_keeps_danger():
     assert r.feed([IN, NEAR], 2) is Level.DANGER
 
 
+def test_hand_covering_blade_keeps_danger_until_it_leaves():
+    r = Run()
+    r.feed([IN, FAN, NEAR], 1)
+    assert r.feed([IN, NEAR], 20) is Level.DANGER
+    assert r.feed([IN], 4) is Level.NORMAL
+
+
+def test_hand_away_from_blade_does_not_extend_memory():
+    r = Run()
+    r.feed([IN, FAN, FAR], 1)
+    assert r.feed([IN, FAR], 4) is Level.NORMAL
+
+
 def test_old_frames_do_not_count_after_camera_gap():
     r = Run()
     r.feed([FAN], frames=2)

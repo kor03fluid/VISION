@@ -8,6 +8,9 @@
 
 "5장 중 3장"은 단계가 아니라 신호(플러그, 날개, 손)마다 따로 센다. 단계에만 걸면 한 장짜리
 오검출 "꽂힘"이 30초 기억에 들어가 거짓 경고가 이어지기 때문이다.
+
+손이 날개 자리에 있는 동안에는 날개 기억이 끝나지 않는다. 손이 날개를 가려 안 보이는 때가 가장
+위험한 때이기 때문이다.
 """
 
 from collections import deque
@@ -75,6 +78,8 @@ class Judge:
             plug = Plug.UNKNOWN
         blade = self._within(self._blade_t, t, c.blade_memory_s)
         hand = self._confirmed(HAND)
+        if blade and hand:
+            self._blade_t = self._blade_box_t = t
 
         before = self.level
         self._step(decide(plug, blade, hand), t)

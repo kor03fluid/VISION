@@ -27,7 +27,7 @@ window = 5               # 최근 5장 중
 confirm = 3              # 3장 이상 보이면 인정
 hand_zone_scale = 1.2    # 날개 박스를 20% 키운 영역
 lower_after_s = 1.0
-blade_memory_s = 2.0
+blade_memory_s = 2.0     # 손이 날개 자리에 있는 동안에는 끝나지 않는다
 plug_in_memory_s = 30.0
 plug_out_memory_s = 10.0
 
