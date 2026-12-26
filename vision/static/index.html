@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>정비 안전모</title>
+<style>
+  :root { --bg:#14171a; --panel:#1d2226; --ink:#eef1f3; --quiet:#a3adb5; --line:#323a40; --state:#59636b; --on:#fff }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 "Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif }
+  #state { background:var(--state); color:var(--on); padding:16px 24px; display:flex; flex-wrap:wrap; gap:4px 24px; align-items:baseline }
+  #level { font-size:40px; font-weight:700; line-height:1.2 }
+  #reason { font-size:18px }
+  [data-level="0"] { --state:#17713f }
+  [data-level="1"] { --state:#f2c230; --on:#221a00 }
+  [data-level="2"] { --state:#c32222 }
+  [data-level="3"] { --state:#1f5fbf }
+  main { display:grid; grid-template-columns:minmax(0,3fr) minmax(300px,2fr); gap:24px; padding:24px }
+  @media (max-width:900px) { main { grid-template-columns:minmax(0,1fr); padding:16px } }
+  #video { width:100%; display:block; background:#000; border-radius:6px; aspect-ratio:16/9; object-fit:contain }
+  dl { display:grid; grid-template-columns:max-content 1fr; gap:6px 16px; margin:16px 0 0 }
+  dt { color:var(--quiet) } dd { margin:0; overflow-wrap:anywhere }
+  .bad { color:#ff9d8f }
+  .head { display:flex; justify-content:space-between; align-items:baseline }
+  h2 { font-size:18px; margin:0 } a { color:#8fc1ff }
+  ol { list-style:none; margin:12px 0 0; padding:0 }
+  li { display:grid; grid-template-columns:112px minmax(0,1fr); gap:12px; padding:12px 0; border-top:1px solid var(--line) }
+  li img { width:112px; aspect-ratio:16/9; object-fit:cover; border-radius:4px; background:#000 }
+  li p { margin:2px 0 0 } time { color:var(--quiet); font-size:14px }
+  #empty { color:var(--quiet) }
+</style>
+</head>
+<body>
+<header id="state" role="status"><span id="level">연결 중</span><span id="reason"></span></header>
+<main>
+  <section>
+    <img id="video" src="/stream.mjpg" alt="안전모 카메라 영상">
+    <dl id="info"></dl>
+  </section>
+  <section>
+    <div class="head"><h2>사건 기록</h2><a href="/events.csv">표 내려받기</a></div>
+    <ol id="events"></ol>
+    <p id="empty">주의나 위험이 생기면 여기에 남습니다.</p>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+let shown = "", online = true;
+
+function header(level, title, reason) {
+  if (level == null) delete document.body.dataset.level; else document.body.dataset.level = level;
+  if ($("level").textContent !== title) $("level").textContent = title;
+  if ($("reason").textContent !== reason) $("reason").textContent = reason;
+}
+function render(s) {
+  if (s.running) header(s.level, s.label, s.reason);
+  else header(null, "판정 멈춤", s.error || s.camera.error || "새 장면을 기다리는 중");
+  const rows = [
+    ["카메라", s.camera.error || `선명도 ${s.camera.sharpness}, 버린 장면 ${s.camera.dropped}`, s.camera.error],
+    ["Pod", s.pod.connected ? "연결됨" : "연결 안 됨: " + (s.pod.error || "여는 중"), !s.pod.connected],
+    ["처리", `초당 ${s.fps}장, 촬영부터 신호까지 ${s.latency_ms} ms`],
+    ["음성", s.voice.error || "켜짐", s.voice.error],
+  ];
+  if (s.log_error) rows.push(["기록", s.log_error, true]);
+  $("info").replaceChildren(...rows.flatMap(([k, v, bad]) => [el("dt", k), el("dd", v, bad ? "bad" : "")]));
+
+  const key = JSON.stringify(s.events);
+  if (key === shown) return;
+  shown = key;
+  $("empty").hidden = s.events.length > 0;
+  $("events").replaceChildren(...s.events.map(e => {
+    const li = el("li"), img = el("img"), div = el("div");
+    img.src = "/" + e.photo; img.alt = `${e.level} 사진`; img.loading = "lazy";
+    img.onerror = () => { img.onerror = null; setTimeout(() => { img.src = "/" + e.photo + "?r"; }, 500); };
+    div.append(el("strong", e.level), " ", el("time", e.time), el("p", e.description));
+    li.append(img, div);
+    return li;
+  }));
+}
+async function poll() {
+  try {
+    const r = await fetch("/api/state", { signal: AbortSignal.timeout(2000) });
+    if (!r.ok) throw new Error(r.status);
+    render(await r.json());
+    if (!online) $("video").src = "/stream.mjpg?" + Date.now();
+    online = true;
+  } catch { online = false; header(null, "프로그램 연결 끊김", "노트북에서 프로그램이 켜져 있는지 확인하세요"); }
+  setTimeout(poll, 250);
+}
+poll();
+</script>
+</body>
+</html>

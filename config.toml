@@ -1,0 +1,38 @@
+# 시작값이다. 시험 촬영 뒤 여기서 조정한다. 적지 않은 항목은 vision/config.py의 기본값을 쓴다.
+
+[camera]
+width = 1280
+height = 720
+fps = 30
+blur_min = 20.0          # 흐린 장면 기준. 화면의 "선명도"를 보고 정한다
+
+[detector]
+provider = "zero"        # "zero": 글로 찾기, "deployment": 플랫폼에서 학습해 배포한 모델
+deployment_id = ""
+score = 0.5              # 낮추면 오경보, 높이면 놓침이 늘어난다
+max_fps = 5.0            # 1초에 보내는 사진 수. 요청 한도에 걸리면 낮춘다
+parallel = 3             # 답을 기다리는 동안 겹쳐 보내는 요청 수
+timeout_s = 3.0
+
+# ZERO에 보내는 문구. python -m vision.try_image 사진.jpg 로 바꿔 가며 확인한다
+[detector.prompts]
+plug_in = "power plug inserted into an outlet"
+plug_out = "unplugged power plug"
+blade = "exposed fan blade"
+guard = "fan guard grille"
+hand = "hand"
+
+[judge]
+window = 5               # 최근 5장 중
+confirm = 3              # 3장 이상 보이면 인정
+hand_zone_scale = 1.2    # 날개 박스를 20% 키운 영역
+lower_after_s = 1.0
+blade_memory_s = 2.0
+plug_in_memory_s = 30.0
+plug_out_memory_s = 10.0
+
+[alert]
+port = "auto"            # 자동으로 못 찾으면 "COM5"처럼 직접 적는다
+voice = true
+voice_repeat_s = 5.0
+mute_s = 10.0            # Pod 버튼을 누르면 주의 음성을 끄는 시간
